@@ -150,7 +150,6 @@
 
   .suggestionItem {
     display: flex;
-    display: flex;
     align-items: center;
     padding: 6px 10px;
     font-size: 0.9rem;
@@ -182,10 +181,14 @@
     }
 
     .desc {
+      min-width: 0;
       margin-left: auto;
       padding-left: 0.5rem;
+      overflow: hidden;
       color: v.$gray-600;
       font-size: 0.9em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .arrowButton {
@@ -204,6 +207,57 @@
         color: v.$black;
       }
     }
+  }
+}
+
+.gadgetTooltip {
+  position: fixed;
+  z-index: v.$z-index-modal + 20;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 8px 12px;
+  border: 1px solid v.$border-color;
+  border-radius: v.$border-radius;
+  background-color: v.$gray-100;
+  box-shadow: v.$box-shadow-md;
+  pointer-events: none;
+  font-size: v.$font-size-sm;
+  line-height: 1.5;
+
+  .tooltipHeader {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .tooltipName {
+    color: #1864ab;
+    font-family: v.$font-family-monospace;
+    font-weight: bold;
+  }
+
+  .tooltipAddr {
+    color: v.$gray-600;
+    font-family: v.$font-family-monospace;
+    font-size: v.$font-size-xs;
+    font-style: italic;
+  }
+
+  .tooltipTags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+
+    .tag {
+      @include m.tag;
+    }
+  }
+
+  .tooltipDesc {
+    margin-top: 6px;
+    color: v.$gray-700;
+    white-space: pre-line;
+    word-break: break-word;
   }
 }
 

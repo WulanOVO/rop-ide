@@ -9,20 +9,21 @@
   background: v.$gray-100;
   border-radius: v.$border-radius-lg;
   width: 100%;
-  max-width: 1200px;
+  max-width: 1100px;
   height: 90vh;
   overflow: hidden;
   @include m.flex-column;
   box-shadow: v.$box-shadow-lg;
 
   .header {
-    padding: 20px;
+    padding: 16px 20px;
     background: v.$gray-200;
     border-bottom: 1px solid v.$gray-300;
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
+    gap: 10px;
 
     h2 {
       margin: 0;
@@ -51,234 +52,337 @@
       width: 100%;
     }
   }
-
-  .gadgetList {
-    padding: 20px;
-    overflow-y: auto;
-    flex: 1;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-    grid-auto-rows: min-content;
-    gap: 20px;
-  }
 }
 
-.gadgetCard {
-  @include m.card-base;
-  position: relative;
-  padding: 15px;
+.gadgetList {
+  flex: 1;
+  overflow-y: auto;
+  overflow-anchor: none;
+  @include m.scrollbar;
+}
 
-  &.draggable {
-    .cardHeader {
-      cursor: move;
-    }
+.table {
+  display: flex;
+  flex-direction: column;
+  background: v.$white;
+}
+
+.tableHeader,
+.tableRow {
+  display: grid;
+  flex: none;
+  grid-template-columns: 160px 84px minmax(0, 1fr) 40px;
+  column-gap: 12px;
+  align-items: start;
+  padding: 8px 20px;
+}
+
+.tableHeader {
+  position: sticky;
+  order: -1;
+  top: 0;
+  z-index: 2;
+  background: v.$gray-100;
+  border-bottom: 1px solid v.$gray-300;
+  color: v.$gray-700;
+  font-size: v.$font-size-xs;
+  font-weight: bold;
+}
+
+.tableRow {
+  position: relative;
+  border-bottom: 1px solid v.$gray-300;
+  background: v.$white;
+  transition: background-color 0.15s ease;
+
+  &:last-child {
+    border-bottom: none;
   }
 
-  // 拖拽时的样式
-  &.dragging {
-    opacity: 0.5;
+  &:hover {
+    background-color: v.$gray-100;
   }
 
   &.highlighted {
     outline: 2px solid v.$primary;
-    box-shadow: 0 0 0 4px rgba(v.$primary, 0.25);
-    background-color: v.$gray-100;
+    outline-offset: -2px;
+    background-color: v.$primary-light;
   }
 
-  .cardActions {
-    display: flex;
-    position: absolute;
-    top: 15px;
-    right: 15px;
-    gap: 5px;
+  &.dragPlaceholder {
+    margin-left: 8px;
+    background-color: v.$gray-200;
+    outline: 2px dashed v.$gray-400;
+    outline-offset: -2px;
+  }
+}
 
-    .iconButton {
-      @include m.button-base;
-      background: none;
-      padding: 5px;
-      line-height: 0;
-      border: 1px solid transparent;
+.nameCell {
+  min-width: 0;
+  color: v.$gray-800;
+  font-size: v.$font-size-sm;
+  font-weight: bold;
+  word-break: break-word;
+}
 
-      &:hover {
-        background-color: v.$gray-100;
-        border-color: v.$gray-500;
-      }
+.addrCell {
+  min-width: 0;
+  color: v.$gray-600;
+  font-size: v.$font-size-xs;
+  font-family: v.$font-family-monospace;
+  font-style: italic;
+}
 
-      .icon {
-        display: block;
-      }
-    }
+.descCell {
+  min-width: 0;
+  color: v.$gray-700;
+  font-size: v.$font-size-sm;
+  line-height: 1.5;
+  white-space: pre-line;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
 
-    // 编辑模式下的操作按钮
-    .saveButton,
-    .cancelButton {
-      @include m.button-base;
-      padding: 5px;
-      line-height: 0;
+.tag {
+  @include m.tag;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
 
-      .icon {
-        display: block;
-      }
-    }
+.rowTags {
+  display: inline;
+  margin-right: 6px;
 
-    .saveButton {
-      background-color: v.$success;
-      color: v.$white;
-    }
+  .tag {
+    margin: 0 4px 2px 0;
+  }
+}
 
-    .cancelButton {
-      background-color: v.$gray-300;
-      color: v.$gray-800;
+.actionCell {
+  display: flex;
+  justify-content: center;
+}
 
-      &:hover {
-        background-color: v.$gray-400;
-        opacity: 1;
-      }
-    }
+.moreButton {
+  @include m.button-base;
+  padding: 4px;
+  line-height: 0;
+  background: transparent;
+  color: v.$gray-600;
+
+  &:hover,
+  &.moreButtonActive {
+    background-color: v.$gray-200;
+    color: v.$gray-800;
+    opacity: 1;
   }
 
-  .cardHeader {
-    display: flex;
-    align-items: flex-start;
-    margin-bottom: 5px;
-
-    .gadgetName {
-      margin-right: 10px;
-      color: v.$gray-800;
-    }
-
-    .nameInput {
-      @include m.input-base;
-      width: auto;
-      margin-bottom: 5px;
-      font-weight: bold;
-    }
-
-    .tagsContainer {
-      display: flex;
-      flex: 1;
-      gap: 5px;
-      flex-wrap: wrap;
-      align-items: center;
-
-      .tag {
-        @include m.tag;
-      }
-    }
+  &:active {
+    transform: none;
   }
 
-  .gadgetAddress {
-    display: flex;
-    padding-bottom: 5px;
-    border-bottom: 1px solid v.$border-color;
-    margin-bottom: 10px;
-    font-size: 0.85em;
+  .icon {
+    display: block;
+  }
+}
+
+.dragHandle {
+  cursor: grab;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.rowMenu {
+  position: fixed;
+  z-index: v.$z-index-modal + 10;
+  width: 136px;
+  padding: 4px;
+  background: v.$white;
+  border: 1px solid v.$gray-300;
+  border-radius: v.$border-radius;
+  box-shadow: v.$box-shadow-md;
+
+  .menuHint {
+    margin-bottom: 4px;
+    padding: 4px 8px 6px;
+    border-bottom: 1px solid v.$gray-200;
     color: v.$gray-600;
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+
+  .menuItem {
+    @include m.button-base;
+    width: 100%;
+    justify-content: flex-start;
+    padding: 6px 8px;
+    background: transparent;
+    color: v.$gray-800;
+    font-size: v.$font-size-sm;
+    text-align: left;
+
+    &:hover {
+      background: v.$gray-200;
+      opacity: 1;
+    }
+
+    .icon {
+      display: block;
+      color: v.$gray-600;
+    }
+  }
+
+  .dangerMenuItem {
+    color: v.$danger;
+
+    &:hover {
+      background: rgba(v.$danger, 0.08);
+    }
+
+    .icon {
+      color: v.$danger;
+    }
+  }
+}
+
+.editRow {
+  align-items: start;
+  background-color: v.$primary-light;
+
+  &:hover {
+    background-color: v.$primary-light;
+  }
+
+  .inlineInput,
+  .inlineTextarea {
+    @include m.input-base;
+    background: v.$white;
+    font-family: inherit;
+  }
+
+  .nameInput {
+    font-weight: bold;
+    color: v.$gray-800;
+  }
+
+  .addrInput {
     font-family: v.$font-family-monospace;
     font-style: italic;
   }
 
-  .gadgetDesc {
-    font-size: v.$font-size-sm;
-    color: v.$gray-600;
-    white-space: pre-line;
+  .inlineTextarea {
+    min-height: 54px;
+    line-height: 1.5;
+    resize: vertical;
   }
 
-  // 表单元素样式
-  .formGroup {
-    margin-bottom: 10px;
+  .tagManager {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 8px;
+    background: v.$gray-100;
+    border: 1px dashed v.$gray-400;
+    border-radius: v.$border-radius;
+  }
 
-    label {
+  .tagManagerLabel {
+    color: v.$gray-600;
+    font-size: v.$font-size-xs;
+    font-weight: bold;
+  }
+
+  .tagsContainer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 22px;
+    gap: 4px;
+
+    .removeTagButton {
+      padding: 1px;
+      border: none;
+      border-radius: 3px;
+      background: none;
+      color: inherit;
+      line-height: 0;
+      cursor: pointer;
+
+      &:hover {
+        background-color: rgba(v.$gray-800, 0.12);
+      }
+
+      .icon {
+        display: block;
+      }
+    }
+  }
+
+  .addTagForm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+
+    .tagInput {
+      @include m.input-base;
+      flex: 1 1 100px;
+      width: auto;
+      min-width: 80px;
+    }
+
+    .tagSelect {
+      @include m.input-base;
+      width: auto;
+      background: v.$white;
+    }
+
+    .addTagButton {
+      @include m.button-variant(v.$info);
+      padding: 4px 8px;
+
+      .icon {
+        display: block;
+      }
+    }
+  }
+
+  .editActions {
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .saveButton,
+  .cancelButton {
+    @include m.button-base;
+    padding: 5px;
+    line-height: 0;
+
+    .icon {
       display: block;
-      margin-bottom: 3px;
-      font-weight: bold;
-      color: v.$gray-700;
-      font-size: v.$font-size-sm;
     }
+  }
 
-    .formInput {
-      @include m.input-base;
-    }
+  .saveButton {
+    background-color: v.$success;
+    color: v.$white;
+  }
 
-    .formTextarea {
-      @include m.input-base;
-      resize: vertical;
-      font-family: inherit;
-    }
+  .cancelButton {
+    background-color: v.$gray-300;
+    color: v.$gray-800;
 
-    .tagsContainer {
-      min-height: 24px;
-      margin-bottom: 8px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      align-items: center;
-      padding: 5px 0;
-
-      .tag {
-        @include m.tag;
-
-        display: flex;
-        align-items: center;
-
-        .removeTagButton {
-          background: none;
-          border: none;
-          padding: 0;
-          cursor: pointer;
-          line-height: 0;
-          border-radius: 3px;
-          padding: 1px;
-
-          &:hover {
-            background-color: rgba(255, 255, 255, 0.2);
-          }
-
-          .icon {
-            display: block;
-          }
-        }
-      }
-    }
-
-    .addTagForm {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-wrap: wrap;
-      padding: 10px;
-      background-color: v.$gray-100;
-      border-radius: v.$border-radius;
-      border: 1px dashed v.$gray-400;
-
-      .tagInput {
-        @include m.input-base;
-        flex: 1;
-        min-width: 80px;
-        &:focus {
-          border-color: v.$info;
-          box-shadow: 0 0 0 2px rgba(v.$info, 0.25);
-        }
-      }
-
-      .tagSelect {
-        @include m.input-base;
-        width: auto;
-        background-color: v.$white;
-        &:focus {
-          border-color: v.$info;
-          box-shadow: 0 0 0 2px rgba(v.$info, 0.25);
-        }
-      }
-
-      .addButton {
-        @include m.button-variant(v.$info);
-        padding: 6px 12px;
-
-        .icon {
-          display: block;
-        }
-      }
+    &:hover {
+      background-color: v.$gray-400;
+      opacity: 1;
     }
   }
 }
@@ -309,5 +413,14 @@
   &:hover {
     background-color: v.$gray-300;
     opacity: 1;
+  }
+}
+
+@media (max-width: 700px) {
+  .tableHeader,
+  .tableRow {
+    grid-template-columns: 110px 68px minmax(0, 1fr) 32px;
+    column-gap: 8px;
+    padding: 6px 14px;
   }
 }

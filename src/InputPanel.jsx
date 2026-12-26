@@ -1,6 +1,18 @@
-import { useState, useEffect, useCallback, useRef, memo, forwardRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+  memo,
+  forwardRef,
+} from 'react';
+import { createPortal } from 'react-dom';
 import style from './styles/InputPanel.module.scss';
 import { useTranslation } from './i18n';
+
+const MAX_AUTOCOMPLETE_DESC_LENGTH = 40;
+const GADGET_HOVER_DELAY = 500;
 
 export default function InputPanel({
   input,
@@ -26,7 +38,27 @@ export default function InputPanel({
 
   const highlightContentRef = useRef(null);
   const editorRef = useRef(null);
+  const hoverTimerRef = useRef(null);
+  const hoverSpanRef = useRef(null);
+  const [gadgetTooltip, setGadgetTooltip] = useState(null);
   const t = useTranslation();
+
+  const hideGadgetTooltip = useCallback(() => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    hoverSpanRef.current = null;
+    setGadgetTooltip((prev) => (prev ? null : prev));
+  }, []);
+
+  useEffect(() => () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (showAutocomplete) hideGadgetTooltip();
+  }, [showAutocomplete, hideGadgetTooltip]);
 
   const findByte = useCallback(
     (start, end) => {
@@ -97,6 +129,7 @@ export default function InputPanel({
 
   const handleScroll = useCallback(
     (e) => {
+      hideGadgetTooltip();
       if (highlightContentRef.current && textareaRef) {
         highlightContentRef.current.scrollTop = e.target.scrollTop;
         highlightContentRef.current.scrollLeft = e.target.scrollLeft;
@@ -109,7 +142,52 @@ export default function InputPanel({
         setAutocompletePosition({ top, left });
       }
     },
-    [textareaRef, showAutocomplete, autocompletePosition]
+    [textareaRef, showAutocomplete, autocompletePosition, hideGadgetTooltip]
+  );
+
+  // 悬停在已解析的 gadget 调用上 0.5 秒后显示详情浮框
+  const handleEditorPointerMove = useCallback(
+    (e) => {
+      const container = highlightContentRef.current;
+      if (!container || showAutocomplete) {
+        hideGadgetTooltip();
+        return;
+      }
+
+      let hit = null;
+      for (const span of container.querySelectorAll('[data-gadget-span]')) {
+        const rect = span.getBoundingClientRect();
+        if (
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom
+        ) {
+          hit = { span, rect, name: span.dataset.gadgetSpan };
+          break;
+        }
+      }
+
+      if (!hit) {
+        hideGadgetTooltip();
+        return;
+      }
+      if (hoverSpanRef.current === hit.span) return;
+
+      hideGadgetTooltip();
+      hoverSpanRef.current = hit.span;
+      const gadget = gadgets.find((g) => g.name === hit.name);
+      if (!gadget) return;
+
+      hoverTimerRef.current = setTimeout(() => {
+        hoverTimerRef.current = null;
+        setGadgetTooltip({
+          gadget,
+          anchorRect: hit.span.getBoundingClientRect(),
+        });
+      }, GADGET_HOVER_DELAY);
+    },
+    [gadgets, showAutocomplete, hideGadgetTooltip]
   );
 
   // 当十六进制字节被选中时，高亮输入框中对应的内容
@@ -232,6 +310,7 @@ export default function InputPanel({
   };
 
   const handleKeyDown = (e) => {
+    hideGadgetTooltip();
     if (showAutocomplete) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -305,6 +384,7 @@ export default function InputPanel({
           ref={setTextareaRef}
           value={input}
           onChange={(e) => {
+            hideGadgetTooltip();
             onInputChange(e.target.value);
             handleAutocomplete(e.target.value);
             setCursorPosition({
@@ -316,6 +396,8 @@ export default function InputPanel({
           onKeyUp={handleKeyUp}
           onKeyDown={handleKeyDown}
           onScroll={handleScroll}
+          onPointerMove={handleEditorPointerMove}
+          onPointerLeave={hideGadgetTooltip}
           placeholder={t('input.placeholder')}
           className={style.codeInput}
           spellCheck="false"
@@ -331,6 +413,12 @@ export default function InputPanel({
           />
         )}
       </div>
+
+      {gadgetTooltip &&
+        createPortal(
+          <GadgetTooltip gadget={gadgetTooltip.gadget} anchorRect={gadgetTooltip.anchorRect} />,
+          document.body
+        )}
     </div>
   );
 }
@@ -341,14 +429,21 @@ const HighlightLine = memo(
       <div>
         {spans.length === 0 && <br />}
         {spans.map((span, spanIndex) => {
-          const className = span.type
-            ? span.type
-                .split(',')
-                .map((t) => style[t])
-                .join(' ')
-            : '';
+          const types = span.type ? span.type.split(',') : [];
+          const className = types.map((t) => style[t]).join(' ');
+          const isClosedGadget =
+            types.includes('gadget') &&
+            types.includes('closed') &&
+            !types.includes('warning');
+          const gadgetName = isClosedGadget
+            ? span.content.slice(1, -1).replace(/^-/, '')
+            : undefined;
           return (
-            <span key={spanIndex} className={className}>
+            <span
+              key={spanIndex}
+              className={className}
+              data-gadget-span={gadgetName}
+            >
               {span.content}
             </span>
           );
@@ -414,34 +509,90 @@ function AutocompletePanel({
       style={positionStyle}
       ref={panelRef}
     >
-      {suggestions.map((suggestion, index) => (
-        <div
-          key={suggestion.name}
-          className={`${style.suggestionItem} ${
-            index === selectedIndex ? style.selected : ''
-          }`}
-          onClick={() => onSelect(suggestion)}
-        >
-          <span className={style.name}>{suggestion.name}</span>
-          <span className={style.addr}>{suggestion.addr}</span>
-          {suggestion.tags.map((tag) => (
-            <span key={tag.name} className={`${style.tag} ${style[tag.color]}`}>
+      {suggestions.map((suggestion, index) => {
+        const firstLine = suggestion.desc?.split('\n')[0] || '';
+        const desc =
+          firstLine.length > MAX_AUTOCOMPLETE_DESC_LENGTH
+            ? `${firstLine.slice(0, MAX_AUTOCOMPLETE_DESC_LENGTH)}…`
+            : firstLine;
+
+        return (
+          <div
+            key={suggestion.name}
+            className={`${style.suggestionItem} ${
+              index === selectedIndex ? style.selected : ''
+            }`}
+            onClick={() => onSelect(suggestion)}
+          >
+            <span className={style.name}>{suggestion.name}</span>
+            <span className={style.addr}>{suggestion.addr}</span>
+            {suggestion.tags.map((tag) => (
+              <span key={tag.name} className={`${style.tag} ${style[tag.color]}`}>
+                {tag.name}
+              </span>
+            ))}
+            <span className={style.desc}>{desc}</span>
+            <button
+              className={style.arrowButton}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowAutocomplete(false);
+                onCheckGadget(suggestion);
+              }}
+            >
+              →
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function GadgetTooltip({ gadget, anchorRect }) {
+  const tooltipRef = useRef(null);
+  const [position, setPosition] = useState(null);
+
+  useLayoutEffect(() => {
+    const el = tooltipRef.current;
+    if (!el) return;
+
+    const { width, height } = el.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.max(
+      margin,
+      Math.min(
+        anchorRect.left + anchorRect.width / 2 - width / 2,
+        window.innerWidth - width - margin
+      )
+    );
+    let top = anchorRect.bottom + 6;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, anchorRect.top - height - 6);
+    }
+    setPosition({ top, left });
+  }, [anchorRect]);
+
+  return (
+    <div
+      ref={tooltipRef}
+      className={style.gadgetTooltip}
+      style={position ? { top: position.top, left: position.left } : { visibility: 'hidden' }}
+    >
+      <div className={style.tooltipHeader}>
+        <span className={style.tooltipName}>#{gadget.name}</span>
+        <span className={style.tooltipAddr}>{gadget.addr}</span>
+      </div>
+      {gadget.tags?.length > 0 && (
+        <div className={style.tooltipTags}>
+          {gadget.tags.map((tag, index) => (
+            <span key={index} className={`${style.tag} ${style[tag.color] || style.gray}`}>
               {tag.name}
             </span>
           ))}
-          <span className={style.desc}>{suggestion.desc?.split('\n')[0]}</span>
-          <button
-            className={style.arrowButton}
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowAutocomplete(false);
-              onCheckGadget(suggestion);
-            }}
-          >
-            →
-          </button>
         </div>
-      ))}
+      )}
+      {gadget.desc && <div className={style.tooltipDesc}>{gadget.desc}</div>}
     </div>
   );
 }
