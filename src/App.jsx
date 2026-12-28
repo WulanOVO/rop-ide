@@ -496,6 +496,7 @@ export default function App() {
         {showMarketPanel && (
           <MarketPanel
             show={showMarketPanel}
+            isNarrowScreen={isNarrowScreen}
             onClose={() => setShowMarketPanel(false)}
             currentFileData={getCurrentFileData()}
             currentFileName={currentFileName}
@@ -505,20 +506,6 @@ export default function App() {
         )}
 
         <div className={style.welcomeContainer}>
-          <div className={style.discontinuedBanner}>
-            <p className={style.discontinuedTitle}>{t('app.discontinued.title')}</p>
-            <p className={style.discontinuedDesc}>
-              {t('app.discontinued.desc')}
-              <br />
-              <a
-                href="https://github.com/Yaing-Yan/ropide-vscode-plugin/"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Yaing-Yan/ropide-vscode-plugin
-              </a>
-            </p>
-          </div>
           <h1>{t('app.welcome')}</h1>
           <p className={style.welcomeInfo}>
             {t('app.welcomeInfo')}
@@ -548,6 +535,16 @@ export default function App() {
           </div>
 
           <div className={style.footer}>
+            <p>
+              {t('app.footer.vscodePlugin')}
+              <a
+                href="https://github.com/Yaing-Yan/ropide-vscode-plugin/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Yaing-Yan/ropide-vscode-plugin
+              </a>
+            </p>
             <p>
               {t('app.footer.findProject')}
               <a
@@ -601,6 +598,7 @@ export default function App() {
       {showGadgetManager && (
         <GadgetManager
           gadgets={gadgets}
+          isNarrowScreen={isNarrowScreen}
           onUpdateGadgets={handleGadgetsUpdate}
           onClose={() => {
             setShowGadgetManager(false);
@@ -614,6 +612,7 @@ export default function App() {
       {showMarketPanel && (
         <MarketPanel
           show={showMarketPanel}
+          isNarrowScreen={isNarrowScreen}
           withPublishBtn={isFileOpen}
           onClose={() => setShowMarketPanel(false)}
           currentFileData={getCurrentFileData()}

@@ -80,6 +80,7 @@ const MarketCard = ({ item, isFeatured, onDownload, onOpen, downloadingId, t }) 
 
 export default function MarketPanel({
   show,
+  isNarrowScreen = false,
   withPublishBtn,
   onClose,
   currentFileData,
@@ -98,7 +99,6 @@ export default function MarketPanel({
   const [publishName, setPublishName] = useState('');
   const [publishAuthor, setPublishAuthor] = useState('');
   const [publishModel, setPublishModel] = useState('');
-  const [publishOtherModel, setPublishOtherModel] = useState('');
   const [publishDescription, setPublishDescription] = useState('');
   const [challenge, setChallenge] = useState(null);
   const [challengeAnswer, setChallengeAnswer] = useState('');
@@ -193,10 +193,7 @@ export default function MarketPanel({
 
   const handlePublish = async () => {
     const name = publishName.trim();
-    const model =
-      publishModel.trim() === 'other'
-        ? publishOtherModel.trim()
-        : publishModel.trim();
+    const model = publishModel.trim();
 
     if (!name) {
       addMessage(t('market.enterFileName'), 'error');
@@ -363,8 +360,8 @@ export default function MarketPanel({
   if (!show) return null;
 
   return (
-    <div className={style.overlay}>
-      <div className={style.marketPanel}>
+    <div className={`${style.overlay} ${isNarrowScreen ? style.fullscreenOverlay : ''}`}>
+      <div className={`${style.marketPanel} ${isNarrowScreen ? style.fullscreenPanel : ''}`}>
         <div className={style.header}>
           <h2>{t('market.title')}</h2>
           <div className={style.panelActions}>
@@ -378,13 +375,15 @@ export default function MarketPanel({
               />
             </div>
             {withPublishBtn && (
-              <button
-                onClick={openPublishModal}
-                className={style.primaryButton}
-              >
-                <Svg size={16} icon="add" />
-                {t('market.publish')}
-              </button>
+              <div className={style.actionButtons}>
+                <button
+                  onClick={openPublishModal}
+                  className={style.primaryButton}
+                >
+                  <Svg size={16} icon="add" />
+                  {t('market.publish')}
+                </button>
+              </div>
             )}
             <button
               onClick={onClose}
@@ -497,34 +496,20 @@ export default function MarketPanel({
                 <label>
                   {t('market.modelSelect')}<span className={style.required}>{t('market.required')}</span>
                 </label>
-                <select
+                <input
+                  type="text"
+                  list="market-model-options"
                   value={publishModel}
                   onChange={(e) => setPublishModel(e.target.value)}
-                  className={style.formSelect}
-                >
-                  <option value="">{t('market.modelPlaceholder')}</option>
+                  className={style.formInput}
+                  placeholder={t('market.modelPlaceholder')}
+                />
+                <datalist id="market-model-options">
                   {modelOptions.map((model) => (
-                    <option key={model} value={model}>
-                      {model}
-                    </option>
+                    <option key={model} value={model} />
                   ))}
-                  <option value="other">{t('market.otherModel')}</option>
-                </select>
+                </datalist>
               </div>
-              {publishModel === 'other' && (
-                <div className={style.formGroup}>
-                  <label>
-                    {t('market.otherModelLabel')}<span className={style.required}>{t('market.required')}</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={publishOtherModel}
-                    onChange={(e) => setPublishOtherModel(e.target.value)}
-                    className={style.formInput}
-                    placeholder={t('market.otherModelPlaceholder')}
-                  />
-                </div>
-              )}
               <div className={style.formGroupWide}>
                 <label>
                   {t('market.description')}<span className={style.required}>{t('market.required')}</span>

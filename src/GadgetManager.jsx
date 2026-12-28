@@ -20,22 +20,57 @@ const MAX_SCROLL_SPEED = 12;
 const ACCEL_TAU = 130;
 const BRAKE_TAU = 50;
 
+const getGroupKey = (gadget) => {
+  const name = typeof gadget.group === 'string' ? gadget.group.trim() : '';
+  return name || null;
+};
+
+const hasDuplicateName = (gadgets, index, name) =>
+  gadgets.some(
+    (gadget, i) => i !== index && (gadget.name || '').trim() === name
+  );
+
+const reorderByGroup = (list) => {
+  const groups = [];
+  const groupMap = new Map();
+  const ungrouped = [];
+
+  for (const gadget of list) {
+    const key = getGroupKey(gadget);
+    if (key === null) {
+      ungrouped.push(gadget);
+      continue;
+    }
+    let bucket = groupMap.get(key);
+    if (!bucket) {
+      bucket = { key, items: [] };
+      groupMap.set(key, bucket);
+      groups.push(bucket);
+    }
+    bucket.items.push(gadget);
+  }
+
+  return [...groups.flatMap((bucket) => bucket.items), ...ungrouped];
+};
+
 export default function GadgetManager({
   gadgets,
+  isNarrowScreen = false,
   onUpdateGadgets,
   onClose,
   highlightedGadget,
   setHighlightedGadget,
 }) {
   const t = useTranslation();
-  const [localGadgets, setLocalGadgets] = useState(gadgets);
+  const [localGadgets, setLocalGadgets] = useState(() => reorderByGroup(gadgets));
   const [editingIndex, setEditingIndex] = useState(null);
   const [editingGadget, setEditingGadget] = useState(null);
   const [newTag, setNewTag] = useState({ name: '', color: 'gray' });
   const [searchTerm, setSearchTerm] = useState('');
   const [menu, setMenu] = useState(null);
-  const [dragIndex, setDragIndex] = useState(null);
-  const [previewIndex, setPreviewIndex] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [preview, setPreviewState] = useState(null);
+  const [renamingGroup, setRenamingGroup] = useState(null);
 
   const gadgetListRef = useRef(null);
   const highlightedGadgetRef = useRef(null);
@@ -43,8 +78,8 @@ export default function GadgetManager({
   const dragStartedRef = useRef(false);
   const gestureRef = useRef(null);
   const pointerHandlersRef = useRef(null);
-  const dragIndexRef = useRef(null);
-  const previewIndexRef = useRef(null);
+  const dragRef = useRef(null);
+  const previewRef = useRef(null);
   const pointerYRef = useRef(0);
   const edgeSpeedRef = useRef(0);
   const smoothedSpeedRef = useRef(0);
@@ -104,24 +139,98 @@ export default function GadgetManager({
     );
   }, [localGadgets, searchTerm]);
 
-  const findOriginalIndex = useCallback(
-    (filteredIndex) => {
-      if (!searchTerm) return filteredIndex;
-      const filteredItem = filteredGadgets[filteredIndex];
-      return localGadgets.findIndex((g) => g === filteredItem);
-    },
-    [filteredGadgets, localGadgets, searchTerm]
+  const hasGroups = useMemo(
+    () => localGadgets.some((gadget) => getGroupKey(gadget) !== null),
+    [localGadgets]
   );
 
+  const existingGroups = useMemo(() => {
+    const names = [];
+    for (const gadget of localGadgets) {
+      const key = getGroupKey(gadget);
+      if (key !== null && !names.includes(key)) names.push(key);
+    }
+    return names;
+  }, [localGadgets]);
+
+  const isDuplicateName = useMemo(() => {
+    if (editingIndex === null || !editingGadget) return false;
+    const name = editingGadget.name.trim();
+    return name !== '' && hasDuplicateName(localGadgets, editingIndex, name);
+  }, [editingIndex, editingGadget, localGadgets]);
+
+  const groupedSections = useMemo(() => {
+    const sections = [];
+    const byKey = new Map();
+    for (const gadget of filteredGadgets) {
+      const key = hasGroups ? getGroupKey(gadget) : null;
+      let section = byKey.get(key);
+      if (!section) {
+        section = { key, items: [] };
+        byKey.set(key, section);
+        sections.push(section);
+      }
+      section.items.push({ gadget, originalIndex: localGadgets.indexOf(gadget) });
+    }
+    const otherIndex = sections.findIndex((s) => s.key === null);
+    if (otherIndex !== -1) sections.push(sections.splice(otherIndex, 1)[0]);
+    return sections;
+  }, [filteredGadgets, hasGroups, localGadgets]);
+
+  // 拖动 gadget：在目标分组内插入灰色占位行；拖动分组：整体占位块吸附到目标分组顺序位置
+  const displaySections = useMemo(() => {
+    if (!drag) return groupedSections;
+
+    if (drag.type === 'group') {
+      const draggedSection = groupedSections.find((s) => s.key === drag.key);
+      if (!draggedSection) return groupedSections;
+
+      const groups = groupedSections.filter(
+        (s) => s.key !== null && s.key !== drag.key
+      );
+      const other = groupedSections.find((s) => s.key === null);
+      const at = Math.min(preview?.groupIndex ?? 0, groups.length);
+      groups.splice(at, 0, { ...draggedSection, placeholder: true });
+      return other ? [...groups, other] : groups;
+    }
+
+    const sections = groupedSections
+      .map((section) => ({
+        ...section,
+        items: section.items.filter(
+          ({ originalIndex }) => originalIndex !== drag.index
+        ),
+      }))
+      .filter((section) => section.items.length > 0);
+
+    if (preview && preview.groupKey !== undefined) {
+      const targetSection = sections.find(
+        (section) => section.key === preview.groupKey
+      );
+      if (targetSection) {
+        targetSection.items.splice(
+          Math.min(preview.localIndex, targetSection.items.length),
+          0,
+          {
+            placeholder: true,
+            originalIndex: drag.index,
+            gadget: localGadgets[drag.index],
+          }
+        );
+      }
+    }
+    return sections;
+  }, [groupedSections, drag, preview, localGadgets]);
+
   const handleCancelEdit = useCallback(() => {
-    setLocalGadgets(gadgets);
+    setLocalGadgets(reorderByGroup(gadgets));
     setEditingIndex(null);
     setEditingGadget(null);
     setHighlightedGadget(null);
   }, [setHighlightedGadget, gadgets]);
 
   const handleToggleMenu = useCallback(
-    (e, index) => {
+    (e, target) => {
       if (dragStartedRef.current) {
         dragStartedRef.current = false;
         return;
@@ -137,50 +246,135 @@ export default function GadgetManager({
         top = Math.max(8, rect.top - MENU_HEIGHT - 4);
       }
 
-      setMenu((prev) => (prev?.index === index ? null : { index, top, left }));
+      setMenu((prev) => {
+        const same =
+          prev &&
+          prev.type === target.type &&
+          (target.type === 'group'
+            ? prev.key === target.key
+            : prev.index === target.index);
+        return same ? null : { ...target, top, left };
+      });
     },
     []
   );
 
-  // 按稳定的文档几何计算插入位置，不受 CSS order 重排影响
-  const computePreviewIndex = useCallback((container, clientY, fromIndex) => {
-    const table = container.querySelector('[data-gadget-table]');
+  // 用「去掉占位块后」的稳定几何计算插入点：补偿占位块高度避免反馈震荡，
+  // 跨组交界处按 2px 分隔线切分，使任意分组（含末尾）都可作为落点
+  const computePreviewTarget = useCallback((container, clientY, fromIndex) => {
     const rows = [...container.querySelectorAll('[data-gadget-row]')];
-    if (!table || rows.length <= 1) return 0;
+    const draggedRow = rows.find((row) => Number(row.dataset.index) === fromIndex);
+    if (!draggedRow) return null;
 
-    const header = table.querySelector('[data-gadget-table-header]');
-    const firstRowTopDoc =
-      table.getBoundingClientRect().top +
-      container.scrollTop +
-      (header ? header.offsetHeight : 0);
-    let remaining = clientY + container.scrollTop - firstRowTopDoc;
-    let insert = 0;
-
+    const placeholderHeight = draggedRow.offsetHeight;
+    const others = [];
+    let passedPlaceholder = false;
     for (const row of rows) {
-      if (Number(row.dataset.index) === fromIndex) continue;
+      if (row === draggedRow) {
+        passedPlaceholder = true;
+        continue;
+      }
+      const rect = row.getBoundingClientRect();
+      const shift = passedPlaceholder ? placeholderHeight : 0;
       const height = row.offsetHeight;
-      if (remaining < height / 2) return insert;
-      remaining -= height;
-      insert += 1;
+      const top = rect.top - shift;
+      others.push({
+        groupKey: row.dataset.group || null,
+        top,
+        bottom: top + height,
+        middle: top + height / 2,
+      });
     }
-    return insert;
+
+    if (others.length === 0) {
+      return { groupKey: getGroupKey(localGadgets[fromIndex]), localIndex: 0 };
+    }
+
+    let slot = 0;
+    while (slot < others.length && clientY >= others[slot].middle) slot += 1;
+
+    let groupKey;
+    let localIndex = 0;
+    if (
+      slot > 0 &&
+      slot < others.length &&
+      others[slot - 1].groupKey !== others[slot].groupKey &&
+      clientY < others[slot - 1].bottom + 2
+    ) {
+      // 分隔线以上归入上一组末尾，避免跨组时只能落到下一组开头
+      groupKey = others[slot - 1].groupKey;
+      for (let i = 0; i < slot; i += 1) {
+        if (others[i].groupKey === groupKey) localIndex += 1;
+      }
+    } else {
+      groupKey =
+        slot < others.length
+          ? others[slot].groupKey
+          : others[others.length - 1].groupKey;
+      for (let i = 0; i < slot; i += 1) {
+        if (others[i].groupKey === groupKey) localIndex += 1;
+      }
+    }
+
+    return { groupKey, localIndex };
+  }, [localGadgets]);
+
+  // 分组拖拽目标位置（"其他"固定在末尾，不参与排序）
+  const computeGroupPreview = useCallback((container, clientY, draggedKey) => {
+    const sections = [...container.querySelectorAll('[data-group-section]')];
+    const draggedSection = sections.find(
+      (section) => section.dataset.groupKey === draggedKey
+    );
+    if (!draggedSection) return null;
+
+    const placeholderHeight = draggedSection.offsetHeight;
+    const middles = [];
+    let passedPlaceholder = false;
+    for (const section of sections) {
+      if (section === draggedSection) {
+        passedPlaceholder = true;
+        continue;
+      }
+      if (!section.dataset.groupKey) continue;
+      const rect = section.getBoundingClientRect();
+      const shift = passedPlaceholder ? placeholderHeight : 0;
+      middles.push(rect.top - shift + section.offsetHeight / 2);
+    }
+
+    let groupIndex = 0;
+    while (groupIndex < middles.length && clientY >= middles[groupIndex]) {
+      groupIndex += 1;
+    }
+    return { groupIndex };
   }, []);
 
   const setPreview = useCallback((next) => {
-    if (previewIndexRef.current === next) return;
-    previewIndexRef.current = next;
-    setPreviewIndex(next);
+    const prev = previewRef.current;
+    const same =
+      prev &&
+      next &&
+      (next.groupKey !== undefined
+        ? prev.groupKey === next.groupKey &&
+          prev.localIndex === next.localIndex
+        : prev.groupIndex === next.groupIndex);
+    if (same) return;
+    previewRef.current = next;
+    setPreviewState(next);
   }, []);
 
   const updatePreview = useCallback(
     (clientY) => {
       const container = gadgetListRef.current;
-      const fromIndex = dragIndexRef.current;
-      if (!container || fromIndex === null) return;
+      const current = dragRef.current;
+      if (!container || !current) return;
 
-      setPreview(computePreviewIndex(container, clientY, fromIndex));
+      setPreview(
+        current.type === 'group'
+          ? computeGroupPreview(container, clientY, current.key)
+          : computePreviewTarget(container, clientY, current.index)
+      );
     },
-    [computePreviewIndex, setPreview]
+    [computeGroupPreview, computePreviewTarget, setPreview]
   );
 
   // 边缘速度按进入深度平缓增长并限幅
@@ -268,16 +462,84 @@ export default function GadgetManager({
     [updatePreview]
   );
 
-  const commitDrag = useCallback(() => {
-    const fromIndex = dragIndexRef.current;
-    const insertIndex = previewIndexRef.current;
-    if (fromIndex === null || insertIndex === null || insertIndex === fromIndex) {
-      return;
+  // 把拖动的项按目标分组与组内位置插回文件顺序，保证组内顺序与文件顺序一致
+  const commitGadgetDrag = useCallback(() => {
+    const fromIndex = dragRef.current?.index;
+    const target = previewRef.current;
+    if (fromIndex === undefined || !target) return;
+
+    const dragged = localGadgets[fromIndex];
+    const rest = localGadgets.filter((_, i) => i !== fromIndex);
+    const { group: _group, ...restFields } = dragged;
+    const moved =
+      target.groupKey === null
+        ? restFields
+        : { ...dragged, group: target.groupKey };
+
+    let insertAt = rest.length;
+    let seen = 0;
+    for (let i = 0; i < rest.length; i += 1) {
+      if (getGroupKey(rest[i]) === target.groupKey) {
+        if (seen === target.localIndex) {
+          insertAt = i;
+          break;
+        }
+        seen += 1;
+      }
+    }
+    if (insertAt === rest.length) {
+      for (let i = rest.length - 1; i >= 0; i -= 1) {
+        if (getGroupKey(rest[i]) === target.groupKey) {
+          insertAt = i + 1;
+          break;
+        }
+      }
     }
 
-    const newGadgets = [...localGadgets];
-    const [draggedItem] = newGadgets.splice(fromIndex, 1);
-    newGadgets.splice(insertIndex, 0, draggedItem);
+    const newGadgets = [
+      ...rest.slice(0, insertAt),
+      moved,
+      ...rest.slice(insertAt),
+    ];
+    if (newGadgets.every((gadget, i) => gadget === localGadgets[i])) return;
+
+    setLocalGadgets(newGadgets);
+    onUpdateGadgets(newGadgets);
+  }, [localGadgets, onUpdateGadgets]);
+
+  // 移动整块分组数据，文件的分组顺序即各分组首次出现项的顺序
+  const commitGroupDrag = useCallback(() => {
+    const fromKey = dragRef.current?.key;
+    const target = previewRef.current;
+    if (!fromKey || !target) return;
+
+    const groups = [];
+    const byKey = new Map();
+    const ungrouped = [];
+    for (const gadget of localGadgets) {
+      const key = getGroupKey(gadget);
+      if (key === null) {
+        ungrouped.push(gadget);
+        continue;
+      }
+      let bucket = byKey.get(key);
+      if (!bucket) {
+        bucket = { key, items: [] };
+        byKey.set(key, bucket);
+        groups.push(bucket);
+      }
+      bucket.items.push(gadget);
+    }
+
+    const fromPos = groups.findIndex((bucket) => bucket.key === fromKey);
+    const at = Math.min(target.groupIndex, groups.length - 1);
+    if (fromPos === -1 || fromPos === at) return;
+
+    const [block] = groups.splice(fromPos, 1);
+    groups.splice(at, 0, block);
+    const newGadgets = [...groups.flatMap((bucket) => bucket.items), ...ungrouped];
+    if (newGadgets.every((gadget, i) => gadget === localGadgets[i])) return;
+
     setLocalGadgets(newGadgets);
     onUpdateGadgets(newGadgets);
   }, [localGadgets, onUpdateGadgets]);
@@ -291,8 +553,8 @@ export default function GadgetManager({
       window.removeEventListener('pointercancel', cancel);
       pointerHandlersRef.current = null;
     }
-    dragIndexRef.current = null;
-    previewIndexRef.current = null;
+    dragRef.current = null;
+    previewRef.current = null;
     edgeSpeedRef.current = 0;
     smoothedSpeedRef.current = 0;
     document.body.style.userSelect = '';
@@ -301,8 +563,8 @@ export default function GadgetManager({
       cancelAnimationFrame(autoScrollFrameRef.current);
       autoScrollFrameRef.current = null;
     }
-    setDragIndex(null);
-    setPreviewIndex(null);
+    setDrag(null);
+    setPreviewState(null);
     setTimeout(() => {
       dragStartedRef.current = false;
     }, 0);
@@ -326,11 +588,23 @@ export default function GadgetManager({
   );
 
   const activateDrag = useCallback(
-    (index, clientY) => {
+    (payload, clientY) => {
+      let initialPreview;
+      if (payload.type === 'group') {
+        initialPreview = { groupIndex: existingGroups.indexOf(payload.key) };
+      } else {
+        const groupKey = getGroupKey(localGadgets[payload.index]);
+        let localIndex = 0;
+        for (let i = 0; i < payload.index; i += 1) {
+          if (getGroupKey(localGadgets[i]) === groupKey) localIndex += 1;
+        }
+        initialPreview = { groupKey, localIndex };
+      }
+
       dragStartedRef.current = true;
-      dragIndexRef.current = index;
-      setPreview(index);
-      setDragIndex(index);
+      dragRef.current = payload;
+      setPreview(initialPreview);
+      setDrag(payload);
       closeMenu();
       pointerYRef.current = clientY;
       edgeSpeedRef.current = 0;
@@ -340,16 +614,17 @@ export default function GadgetManager({
       document.body.style.cursor = 'grabbing';
       autoScrollFrameRef.current = requestAnimationFrame(runAutoScroll);
     },
-    [closeMenu, runAutoScroll, setPreview]
+    [closeMenu, existingGroups, localGadgets, runAutoScroll, setPreview]
   );
 
-  const handleHandlePointerDown = useCallback(
-    (e, index) => {
+  // gadget 行与分组单元格共用同一套指针拖拽 / 点击菜单逻辑
+  const startPointerDrag = useCallback(
+    (e, payload) => {
       if (e.button !== 0 || editingIndex !== null || searchTerm) return;
 
       gestureRef.current = {
         pointerId: e.pointerId,
-        index,
+        payload,
         startX: e.clientX,
         startY: e.clientY,
         active: false,
@@ -368,7 +643,7 @@ export default function GadgetManager({
           );
           if (distance < DRAG_THRESHOLD) return;
           gesture.active = true;
-          activateDrag(gesture.index, moveEvent.clientY);
+          activateDrag(gesture.payload, moveEvent.clientY);
         }
 
         edgeSpeedRef.current = computeEdgeSpeed(moveEvent.clientY);
@@ -378,7 +653,10 @@ export default function GadgetManager({
       const up = (upEvent) => {
         const gesture = gestureRef.current;
         if (!gesture || upEvent.pointerId !== gesture.pointerId) return;
-        if (gesture.active) commitDrag();
+        if (gesture.active) {
+          if (gesture.payload.type === 'group') commitGroupDrag();
+          else commitGadgetDrag();
+        }
         resetDrag();
       };
 
@@ -389,7 +667,16 @@ export default function GadgetManager({
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancel);
     },
-    [editingIndex, searchTerm, activateDrag, computeEdgeSpeed, updatePreview, commitDrag, resetDrag]
+    [
+      editingIndex,
+      searchTerm,
+      activateDrag,
+      computeEdgeSpeed,
+      updatePreview,
+      commitGadgetDrag,
+      commitGroupDrag,
+      resetDrag,
+    ]
   );
 
   const handleListScroll = useCallback(() => {
@@ -430,34 +717,63 @@ export default function GadgetManager({
     [closeMenu, localGadgets, onUpdateGadgets, editingIndex, handleCancelEdit, t]
   );
 
-  const handleAddGadget = useCallback(() => {
-    closeMenu();
-    let currentGadgets = localGadgets;
-    if (editingIndex !== null && editingIndex === localGadgets.length - 1) {
-      currentGadgets = localGadgets.slice(0, -1);
-    }
+  const handleAddToGroup = useCallback(
+    (groupKey) => {
+      closeMenu();
+      let currentGadgets = localGadgets;
+      if (editingIndex !== null && editingIndex === localGadgets.length - 1) {
+        currentGadgets = localGadgets.slice(0, -1);
+      }
 
-    const newGadget = {
-      name: '',
-      addr: '',
-      desc: '',
-      tags: [],
-    };
+      const newGadget = {
+        name: '',
+        addr: '',
+        desc: '',
+        tags: [],
+        ...(groupKey !== null ? { group: groupKey } : {}),
+      };
 
-    const updatedGadgets = [...currentGadgets, newGadget];
-    setLocalGadgets(updatedGadgets);
-    setEditingIndex(updatedGadgets.length - 1);
-    setEditingGadget(newGadget);
-    setHighlightedGadget(newGadget);
-  }, [closeMenu, localGadgets, setHighlightedGadget, editingIndex]);
+      let insertAt = currentGadgets.length;
+      if (groupKey !== null) {
+        for (let i = currentGadgets.length - 1; i >= 0; i -= 1) {
+          if (getGroupKey(currentGadgets[i]) === groupKey) {
+            insertAt = i + 1;
+            break;
+          }
+        }
+      }
+
+      const updatedGadgets = reorderByGroup([
+        ...currentGadgets.slice(0, insertAt),
+        newGadget,
+        ...currentGadgets.slice(insertAt),
+      ]);
+      setLocalGadgets(updatedGadgets);
+      setEditingIndex(updatedGadgets.indexOf(newGadget));
+      setEditingGadget(newGadget);
+      setHighlightedGadget(newGadget);
+    },
+    [closeMenu, localGadgets, setHighlightedGadget, editingIndex]
+  );
+
+  const handleAddGadget = useCallback(
+    () => handleAddToGroup(null),
+    [handleAddToGroup]
+  );
 
   const handleSaveGadget = useCallback(() => {
     if (editingIndex === null || !editingGadget) return;
 
-    if (editingGadget.name.trim() === '') {
+    const name = editingGadget.name.trim();
+    if (name === '') {
       alert(t('gadget.nameRequired'));
       return;
-    } else if (editingGadget.addr.trim() === '') {
+    }
+    if (hasDuplicateName(localGadgets, editingIndex, name)) {
+      alert(t('gadget.nameDuplicate', { name }));
+      return;
+    }
+    if (editingGadget.addr.trim() === '') {
       alert(t('gadget.addrRequired'));
       return;
     }
@@ -467,13 +783,17 @@ export default function GadgetManager({
       formattedAddr = '0' + formattedAddr;
     }
 
+    const { group, ...rest } = editingGadget;
+    const trimmedGroup = typeof group === 'string' ? group.trim() : '';
     const gadgetToSave = {
-      ...editingGadget,
+      ...rest,
       addr: formattedAddr,
+      ...(trimmedGroup ? { group: trimmedGroup } : {}),
     };
 
-    const updatedLocalGadgets = [...localGadgets];
-    updatedLocalGadgets[editingIndex] = gadgetToSave;
+    const updatedLocalGadgets = reorderByGroup(
+      localGadgets.map((gadget, i) => (i === editingIndex ? gadgetToSave : gadget))
+    );
     setLocalGadgets(updatedLocalGadgets);
     onUpdateGadgets(updatedLocalGadgets);
 
@@ -481,6 +801,43 @@ export default function GadgetManager({
     setEditingGadget(null);
     setHighlightedGadget(null);
   }, [localGadgets, editingGadget, editingIndex, onUpdateGadgets, setHighlightedGadget, t]);
+
+  const handleRenameGroup = useCallback(
+    (oldName, nextName) => {
+      const newName = nextName.trim();
+      setRenamingGroup(null);
+      if (!newName || newName === oldName || existingGroups.includes(newName)) return;
+
+      const updatedGadgets = reorderByGroup(
+        localGadgets.map((gadget) =>
+          getGroupKey(gadget) === oldName
+            ? { ...gadget, group: newName }
+            : gadget
+        )
+      );
+      setLocalGadgets(updatedGadgets);
+      onUpdateGadgets(updatedGadgets);
+    },
+    [existingGroups, localGadgets, onUpdateGadgets]
+  );
+
+  const handleDeleteGroup = useCallback(
+    (name) => {
+      setRenamingGroup(null);
+      if (!window.confirm(t('gadget.confirmDeleteGroup', { name }))) return;
+
+      const updatedGadgets = reorderByGroup(
+        localGadgets.map((gadget) => {
+          if (getGroupKey(gadget) !== name) return gadget;
+          const { group, ...rest } = gadget;
+          return rest;
+        })
+      );
+      setLocalGadgets(updatedGadgets);
+      onUpdateGadgets(updatedGadgets);
+    },
+    [localGadgets, onUpdateGadgets, t]
+  );
 
   const handleGadgetChange = useCallback((field, value) => {
     setEditingGadget((prev) => ({
@@ -529,8 +886,8 @@ export default function GadgetManager({
   }, [localGadgets]);
 
   return (
-    <div className={style.overlay}>
-      <div className={style.managerPanel}>
+    <div className={`${style.overlay} ${isNarrowScreen ? style.fullscreenOverlay : ''}`}>
+      <div className={`${style.managerPanel} ${isNarrowScreen ? style.fullscreenPanel : ''}`}>
         <div className={style.header}>
           <h2>{t('gadget.title')}</h2>
           <div className={style.panelActions}>
@@ -543,16 +900,18 @@ export default function GadgetManager({
                 className={style.searchInput}
               />
             </div>
-            <button
-              onClick={handleExportGadgets}
-              className={style.exportButton}
-            >
-              {t('gadget.export')}
-            </button>
-            <button onClick={handleAddGadget} className={style.addButton}>
-              <Svg size={16} icon="add" />
-              {t('gadget.add')}
-            </button>
+            <div className={style.actionButtons}>
+              <button
+                onClick={handleExportGadgets}
+                className={style.exportButton}
+              >
+                {t('gadget.export')}
+              </button>
+              <button onClick={handleAddGadget} className={style.addButton}>
+                <Svg size={16} icon="add" />
+                {t('gadget.add')}
+              </button>
+            </div>
             <button
               onClick={onClose}
               className={style.closeButton}
@@ -570,67 +929,136 @@ export default function GadgetManager({
           onScroll={handleListScroll}
         >
           <div className={style.table} data-gadget-table>
-            <div className={style.tableHeader} data-gadget-table-header>
+            <div
+              className={`${style.tableHeader} ${hasGroups ? style.withGroupColumn : ''}`}
+              data-gadget-table-header
+            >
+              {hasGroups && <div>{t('gadget.colGroup')}</div>}
               <div>{t('gadget.colName')}</div>
               <div>{t('gadget.colAddress')}</div>
               <div>{t('gadget.colDesc')}</div>
               <div />
             </div>
 
-            {filteredGadgets.map((gadget, filteredIndex) => {
-              const originalIndex = findOriginalIndex(filteredIndex);
-              const isHighlighted = !!(
-                highlightedGadget && highlightedGadget.name === gadget.name
-              );
-              const isEditing = editingIndex === originalIndex;
-              const rowRef = isHighlighted ? highlightedGadgetRef : null;
-              const rowKey = `${gadget.name}-${originalIndex}`;
-              const draggable = editingIndex === null && !searchTerm;
+            {displaySections.map((section) => (
+                <div
+                  key={section.key ?? '\0__other__'}
+                  data-group-section
+                  data-group-key={section.key || ''}
+                  className={`${style.groupSection} ${
+                    hasGroups ? style.withGroupColumn : ''
+                  } ${section.placeholder ? style.dragPlaceholder : ''}`}
+                >
+                  {hasGroups && (
+                    <GroupCell
+                      name={
+                        section.key === null
+                          ? t('gadget.otherGroup')
+                          : section.key
+                      }
+                      isOther={section.key === null}
+                      groupKey={section.key}
+                      isPlaceholder={!!section.placeholder}
+                      renaming={renamingGroup?.key === section.key}
+                      renameValue={renamingGroup?.value ?? ''}
+                      menuOpen={
+                        !section.placeholder &&
+                        menu?.type === 'group' &&
+                        menu.key === section.key
+                      }
+                      draggable={
+                        !section.placeholder &&
+                        section.key !== null &&
+                        editingIndex === null &&
+                        !searchTerm
+                      }
+                      onToggleMenu={handleToggleMenu}
+                      onHandlePointerDown={startPointerDrag}
+                      onAddToGroup={handleAddToGroup}
+                      onRenameChange={(value) =>
+                        setRenamingGroup((prev) => prev && { ...prev, value })
+                      }
+                      onCommitRename={() =>
+                        handleRenameGroup(section.key, renamingGroup?.value ?? '')
+                      }
+                      onCancelRename={() => setRenamingGroup(null)}
+                    />
+                  )}
 
-              if (isEditing && editingGadget) {
-                return (
-                  <GadgetEditRow
-                    key={rowKey}
-                    ref={rowRef}
-                    editingGadget={editingGadget}
-                    isHighlighted={isHighlighted}
-                    newTag={newTag}
-                    onSave={handleSaveGadget}
-                    onCancel={handleCancelEdit}
-                    onChange={handleGadgetChange}
-                    onTagChange={handleTagChange}
-                    onAddTag={handleAddTag}
-                    onRemoveTag={handleRemoveTag}
-                  />
-                );
-              }
+                  <div className={style.groupRows}>
+                    {section.items.map(({ gadget, originalIndex, placeholder }) => {
+                      const isEditing =
+                        !placeholder && editingIndex === originalIndex;
+                      const rowKey = `${gadget.name}-${originalIndex}`;
 
-              let order;
-              if (dragIndex !== null && previewIndex !== null) {
-                if (originalIndex === dragIndex) {
-                  order = previewIndex;
-                } else {
-                  const pos = originalIndex < dragIndex ? originalIndex : originalIndex - 1;
-                  order = pos >= previewIndex ? pos + 1 : pos;
-                }
-              }
+                      if (isEditing && editingGadget) {
+                        return (
+                          <GadgetEditRow
+                            key={rowKey}
+                            ref={
+                              highlightedGadget &&
+                              highlightedGadget.name === gadget.name
+                                ? highlightedGadgetRef
+                                : null
+                            }
+                            editingGadget={editingGadget}
+                            isHighlighted={
+                              !!(
+                                highlightedGadget &&
+                                highlightedGadget.name === gadget.name
+                              )
+                            }
+                            newTag={newTag}
+                            existingGroups={existingGroups}
+                            nameDuplicate={isDuplicateName}
+                            onSave={handleSaveGadget}
+                            onCancel={handleCancelEdit}
+                            onChange={handleGadgetChange}
+                            onTagChange={handleTagChange}
+                            onAddTag={handleAddTag}
+                            onRemoveTag={handleRemoveTag}
+                          />
+                        );
+                      }
 
-              return (
-                <GadgetRow
-                  key={rowKey}
-                  ref={rowRef}
-                  gadget={gadget}
-                  index={originalIndex}
-                  order={order}
-                  isHighlighted={isHighlighted}
-                  isPlaceholder={dragIndex === originalIndex}
-                  menuOpen={menu?.index === originalIndex}
-                  draggable={draggable}
-                  onToggleMenu={handleToggleMenu}
-                  onHandlePointerDown={handleHandlePointerDown}
-                />
-              );
-            })}
+                      return (
+                        <GadgetRow
+                          key={rowKey}
+                          ref={
+                            highlightedGadget &&
+                            highlightedGadget.name === gadget.name
+                              ? highlightedGadgetRef
+                              : null
+                          }
+                          gadget={gadget}
+                          index={originalIndex}
+                          groupKey={section.key}
+                          isHighlighted={
+                            !!(
+                              highlightedGadget &&
+                              highlightedGadget.name === gadget.name
+                            )
+                          }
+                          isPlaceholder={!!placeholder}
+                          menuOpen={
+                            !placeholder &&
+                            menu?.type === 'gadget' &&
+                            menu.index === originalIndex
+                          }
+                          draggable={
+                            !section.placeholder &&
+                            !placeholder &&
+                            editingIndex === null &&
+                            !searchTerm
+                          }
+                          onToggleMenu={handleToggleMenu}
+                          onHandlePointerDown={startPointerDrag}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+            ))}
           </div>
         </div>
       </div>
@@ -643,28 +1071,161 @@ export default function GadgetManager({
             style={{ top: menu.top, left: menu.left }}
             role="menu"
           >
-            <div className={style.menuHint}>{t('gadget.menuHint')}</div>
-            <button
-              type="button"
-              role="menuitem"
-              className={style.menuItem}
-              onClick={() => handleStartEdit(menu.index)}
-            >
-              <Svg size={14} icon="edit" />
-              {t('gadget.edit')}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={`${style.menuItem} ${style.dangerMenuItem}`}
-              onClick={() => handleDeleteGadget(menu.index)}
-            >
-              <Svg size={14} icon="delete" />
-              {t('gadget.delete')}
-            </button>
+            {menu.type === 'group' ? (
+              <>
+                <div className={style.menuHint}>{t('gadget.groupMenuHint')}</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={style.menuItem}
+                  onClick={() => {
+                    closeMenu();
+                    setRenamingGroup({ key: menu.key, value: menu.key });
+                  }}
+                >
+                  <Svg size={14} icon="edit" />
+                  {t('gadget.renameGroup')}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`${style.menuItem} ${style.dangerMenuItem}`}
+                  onClick={() => {
+                    closeMenu();
+                    handleDeleteGroup(menu.key);
+                  }}
+                >
+                  <Svg size={14} icon="delete" />
+                  {t('gadget.deleteGroup')}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className={style.menuHint}>{t('gadget.menuHint')}</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={style.menuItem}
+                  onClick={() => handleStartEdit(menu.index)}
+                >
+                  <Svg size={14} icon="edit" />
+                  {t('gadget.edit')}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`${style.menuItem} ${style.dangerMenuItem}`}
+                  onClick={() => handleDeleteGadget(menu.index)}
+                >
+                  <Svg size={14} icon="delete" />
+                  {t('gadget.delete')}
+                </button>
+              </>
+            )}
           </div>,
           document.body
         )}
+    </div>
+  );
+}
+
+function GroupCell({
+  name,
+  groupKey,
+  isOther,
+  isPlaceholder,
+  renaming,
+  renameValue,
+  menuOpen,
+  draggable,
+  onToggleMenu,
+  onHandlePointerDown,
+  onAddToGroup,
+  onRenameChange,
+  onCommitRename,
+  onCancelRename,
+}) {
+  const t = useTranslation();
+  const inputRef = useRef(null);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (renaming) {
+      cancelledRef.current = false;
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [renaming]);
+
+  if (renaming) {
+    return (
+      <div className={style.groupCell}>
+        <input
+          ref={inputRef}
+          type="text"
+          value={renameValue}
+          onChange={(e) => onRenameChange(e.target.value)}
+          onBlur={() => {
+            if (!cancelledRef.current) onCommitRename();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onCommitRename();
+            else if (e.key === 'Escape') {
+              e.preventDefault();
+              cancelledRef.current = true;
+              onCancelRename();
+            }
+          }}
+          className={style.groupRenameInput}
+          title={t('gadget.renameGroupTitle')}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${style.groupCell} ${isOther ? style.otherGroupCell : ''} ${
+        isPlaceholder ? style.dragPlaceholder : ''
+      }`}
+    >
+      <span className={style.groupName} title={name}>
+        {name}
+      </span>
+      {!isPlaceholder && (
+        <div className={style.groupActions}>
+          <button
+            type="button"
+            onClick={() => onAddToGroup(groupKey)}
+            className={style.groupAddButton}
+            title={t('gadget.addToGroup')}
+            aria-label={t('gadget.addToGroup')}
+          >
+            <Svg size={14} icon="add" />
+          </button>
+          {!isOther && (
+            <button
+              type="button"
+              data-gadget-menu-trigger
+              onPointerDown={
+                draggable
+                  ? (e) => onHandlePointerDown(e, { type: 'group', key: groupKey })
+                  : undefined
+              }
+              onClick={(e) => onToggleMenu(e, { type: 'group', key: groupKey })}
+              className={`${style.moreButton} ${menuOpen ? style.moreButtonActive : ''} ${
+                draggable ? style.dragHandle : ''
+              }`}
+              title={t('gadget.groupDragHint')}
+              aria-label={t('gadget.more')}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+            >
+              <Svg size={18} icon="more" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -673,7 +1234,7 @@ function GadgetRow({
   ref,
   gadget,
   index,
-  order,
+  groupKey,
   isHighlighted,
   isPlaceholder,
   menuOpen,
@@ -695,8 +1256,8 @@ function GadgetRow({
       ref={ref}
       data-gadget-row
       data-index={index}
+      data-group={groupKey || ''}
       className={rowClass}
-      style={order !== undefined ? { order } : undefined}
     >
       <div className={style.nameCell}>{gadget.name}</div>
       <div className={style.addrCell}>{gadget.addr}</div>
@@ -719,8 +1280,12 @@ function GadgetRow({
         <button
           type="button"
           data-gadget-menu-trigger
-          onPointerDown={draggable ? (e) => onHandlePointerDown(e, index) : undefined}
-          onClick={(e) => onToggleMenu(e, index)}
+          onPointerDown={
+            draggable
+              ? (e) => onHandlePointerDown(e, { type: 'gadget', index })
+              : undefined
+          }
+          onClick={(e) => onToggleMenu(e, { type: 'gadget', index })}
           className={`${style.moreButton} ${menuOpen ? style.moreButtonActive : ''} ${
             draggable ? style.dragHandle : ''
           }`}
@@ -741,6 +1306,8 @@ function GadgetEditRow({
   editingGadget,
   isHighlighted,
   newTag,
+  existingGroups,
+  nameDuplicate,
   onSave,
   onCancel,
   onChange,
@@ -751,12 +1318,13 @@ function GadgetEditRow({
   const t = useTranslation();
   const descRef = useRef(null);
 
-  // 按描述实际内容行数确定初始高度，仍保留手动拖拽调整
+  // 按描述实际内容高度确定初始高度（含自动换行与手动换行），仍可手动拖拽调整
   useLayoutEffect(() => {
     const el = descRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(Math.max(el.offsetHeight, 54), 300)}px`;
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.max(el.scrollHeight + border, 54)}px`;
   }, []);
 
   return (
@@ -776,9 +1344,31 @@ function GadgetEditRow({
               onChange('name', e.target.value);
             }
           }}
-          className={`${style.inlineInput} ${style.nameInput}`}
+          className={`${style.inlineInput} ${style.nameInput} ${
+            nameDuplicate ? style.nameInputDuplicate : ''
+          }`}
           placeholder={t('gadget.name')}
+          title={nameDuplicate ? t('gadget.nameDuplicateHint') : undefined}
         />
+        {nameDuplicate && (
+          <div className={style.nameDuplicateHint}>
+            {t('gadget.nameDuplicateHint')}
+          </div>
+        )}
+        <input
+          type="text"
+          list="gadget-group-options"
+          value={editingGadget.group || ''}
+          onChange={(e) => onChange('group', e.target.value)}
+          className={`${style.inlineInput} ${style.groupInput}`}
+          placeholder={t('gadget.groupPlaceholder')}
+          title={t('gadget.groupPlaceholder')}
+        />
+        <datalist id="gadget-group-options">
+          {existingGroups.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
       </div>
 
       <div className={style.addrCell}>
@@ -802,7 +1392,7 @@ function GadgetEditRow({
           value={editingGadget.desc}
           onChange={(e) => onChange('desc', e.target.value)}
           className={style.inlineTextarea}
-          rows="2"
+          rows="1"
           placeholder={t('gadget.descPlaceholder')}
         />
 

@@ -3,6 +3,11 @@
 
 .overlay {
   @include m.overlay;
+
+  &.fullscreenOverlay {
+    padding: 0;
+    overflow: hidden;
+  }
 }
 
 .managerPanel {
@@ -42,6 +47,12 @@
         gap: 5px;
       }
     }
+
+    .actionButtons {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
   }
 
   .searchContainer {
@@ -50,6 +61,113 @@
     .searchInput {
       @include m.input-base;
       width: 100%;
+    }
+  }
+
+  &.fullscreenPanel {
+    max-width: none;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+    box-shadow: none;
+
+    .panelActions {
+      display: contents;
+    }
+
+    .header {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px 14px;
+      padding: 12px 16px;
+
+      h2 {
+        grid-row: 1;
+        grid-column: 1;
+        white-space: nowrap;
+        letter-spacing: 0.02em;
+      }
+
+      .searchContainer {
+        grid-row: 1;
+        grid-column: 2;
+        justify-self: center;
+        width: 100%;
+      }
+
+      .closeButton {
+        grid-row: 1;
+        grid-column: 3;
+      }
+
+      .actionButtons {
+        grid-row: 2;
+        grid-column: 1 / -1;
+        justify-self: start;
+      }
+    }
+
+    // 窄屏时地址移到名称下一行，描述独占整行宽度
+    .tableHeader {
+      display: none;
+    }
+
+    .tableRow {
+      grid-template-columns: minmax(0, 1fr) 32px;
+      grid-template-rows: auto auto auto;
+      column-gap: 8px;
+      row-gap: 2px;
+      padding: 6px 12px;
+
+      > .nameCell {
+        grid-column: 1;
+        grid-row: 1;
+      }
+
+      > .addrCell {
+        grid-column: 1;
+        grid-row: 2;
+      }
+
+      > .descCell {
+        grid-column: 1;
+        grid-row: 3;
+      }
+
+      > .actionCell {
+        grid-column: 2;
+        grid-row: 1 / 4;
+        align-self: start;
+      }
+    }
+
+    .editRow {
+      row-gap: 4px;
+    }
+
+    .groupSection.withGroupColumn {
+      grid-template-columns: minmax(0, 1fr);
+      column-gap: 0;
+    }
+
+    .groupCell {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+    }
+
+    .groupActions {
+      align-self: auto;
+      flex: none;
+    }
+
+    .groupRenameInput {
+      flex: 1;
+      min-width: 0;
     }
   }
 }
@@ -87,6 +205,79 @@
   color: v.$gray-700;
   font-size: v.$font-size-xs;
   font-weight: bold;
+
+  &.withGroupColumn {
+    grid-template-columns: 128px 160px 84px minmax(0, 1fr) 40px;
+  }
+}
+
+.groupSection,
+.groupRows {
+  display: contents;
+}
+
+.groupSection.withGroupColumn {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  column-gap: 12px;
+  border-top: 2px solid v.$gray-500;
+}
+
+.tableHeader + .groupSection.withGroupColumn {
+  border-top: none;
+}
+
+.groupSection.dragPlaceholder {
+  background-color: v.$gray-200;
+  outline: 2px dashed v.$gray-400;
+  outline-offset: -2px;
+  border-top-color: transparent;
+
+  .groupCell,
+  .tableRow {
+    background-color: transparent;
+  }
+}
+
+.withGroupColumn > .groupRows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.groupCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 8px 8px 20px;
+  border-right: 1px solid v.$gray-300;
+  background: v.$gray-100;
+  color: v.$gray-800;
+  font-size: v.$font-size-sm;
+  font-weight: bold;
+  word-break: break-word;
+
+  &.otherGroupCell {
+    background: v.$white;
+    color: v.$gray-600;
+    font-weight: normal;
+  }
+}
+
+.groupName {
+  line-height: 1.4;
+}
+
+.groupActions {
+  display: flex;
+  align-self: flex-end;
+}
+
+.groupRenameInput {
+  @include m.input-base;
+  font-size: v.$font-size-sm;
+  font-family: inherit;
 }
 
 .tableRow {
@@ -189,6 +380,55 @@
   }
 }
 
+.groupAddButton {
+  @include m.button-base;
+  padding: 4px;
+  line-height: 0;
+  background: transparent;
+  color: v.$gray-600;
+
+  &:hover {
+    background-color: v.$gray-200;
+    color: v.$gray-800;
+  }
+
+  &:active {
+    transform: none;
+  }
+
+  .icon {
+    display: block;
+  }
+}
+
+// 操作按钮只在悬停（或菜单打开 / 拖动占位）时显示
+.tableRow .moreButton,
+.groupCell .moreButton,
+.groupCell .groupAddButton {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.tableRow:hover .moreButton,
+.tableRow:focus-within .moreButton,
+.groupCell:hover .moreButton,
+.groupCell:hover .groupAddButton,
+.groupCell:focus-within .moreButton,
+.groupCell:focus-within .groupAddButton,
+.tableRow .moreButton.moreButtonActive,
+.groupCell .moreButton.moreButtonActive,
+.dragPlaceholder .moreButton {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tableRow .moreButton,
+  .groupCell .moreButton,
+  .groupCell .groupAddButton {
+    opacity: 1;
+  }
+}
+
 .dragHandle {
   cursor: grab;
   touch-action: none;
@@ -266,9 +506,35 @@
     font-family: inherit;
   }
 
+  .nameCell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
   .nameInput {
     font-weight: bold;
     color: v.$gray-800;
+
+    &.nameInputDuplicate {
+      border-color: v.$danger;
+
+      &:focus {
+        border-color: v.$danger;
+        box-shadow: 0 0 0 2px rgba(v.$danger, 0.2);
+      }
+    }
+  }
+
+  .nameDuplicateHint {
+    color: v.$danger;
+    font-size: v.$font-size-xs;
+    line-height: 1.3;
+  }
+
+  .groupInput {
+    font-weight: normal;
+    color: v.$gray-700;
   }
 
   .addrInput {
@@ -422,5 +688,18 @@
     grid-template-columns: 110px 68px minmax(0, 1fr) 32px;
     column-gap: 8px;
     padding: 6px 14px;
+  }
+
+  .tableHeader.withGroupColumn {
+    grid-template-columns: 96px 110px 68px minmax(0, 1fr) 32px;
+  }
+
+  .groupSection.withGroupColumn {
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .groupCell {
+    padding: 6px 6px 6px 14px;
   }
 }
