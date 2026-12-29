@@ -10,7 +10,7 @@ export default {
   'app.footer.vscodePlugin': 'VSCode 插件：',
   'app.footer.findProject': '在找 xe1010ce20 的项目吗？',
   'app.footer.friendLink': '友谊链接',
-  'app.version': 'v2.5.1',
+  'app.version': 'v2.6.0',
 
   // Toolbar
   'toolbar.new': '新建',
@@ -75,6 +75,10 @@ export default {
 
   // InputPanel
   'input.placeholder': '输入ROP代码...',
+  'input.quickCreateTitle': '快捷创建 Gadget',
+  'input.quickCreateAddrInvalid': '请输入 1–5 位十六进制地址',
+  'input.quickCreateCancel': '取消',
+  'input.quickCreateCreate': '创建',
 
   // HexPanel
   'hex.copy': '复制',

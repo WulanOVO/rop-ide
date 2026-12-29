@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useCallback,
   useRef,
+  useMemo,
   memo,
   forwardRef,
 } from 'react';
@@ -25,6 +26,7 @@ export default function InputPanel({
   setShowAutocomplete,
   gadgets,
   onCheckGadget,
+  onCreateGadget,
   parsedInput,
 }) {
   const [textareaRef, setTextareaRef] = useState(null);
@@ -41,7 +43,23 @@ export default function InputPanel({
   const hoverTimerRef = useRef(null);
   const hoverSpanRef = useRef(null);
   const [gadgetTooltip, setGadgetTooltip] = useState(null);
+  const [quickCreate, setQuickCreate] = useState(null);
+  const [quickAddr, setQuickAddr] = useState('');
+  const [quickDesc, setQuickDesc] = useState('');
+  const [quickGroup, setQuickGroup] = useState('');
+  const [quickError, setQuickError] = useState('');
+  const quickPopupRef = useRef(null);
+  const quickAddrRef = useRef(null);
   const t = useTranslation();
+
+  const existingGroups = useMemo(() => {
+    const names = new Set();
+    for (const gadget of gadgets) {
+      const name = typeof gadget.group === 'string' ? gadget.group.trim() : '';
+      if (name) names.add(name);
+    }
+    return [...names];
+  }, [gadgets]);
 
   const hideGadgetTooltip = useCallback(() => {
     if (hoverTimerRef.current) {
@@ -59,6 +77,52 @@ export default function InputPanel({
   useEffect(() => {
     if (showAutocomplete) hideGadgetTooltip();
   }, [showAutocomplete, hideGadgetTooltip]);
+
+  useEffect(() => {
+    if (!quickCreate) return;
+    quickAddrRef.current?.focus();
+
+    const handlePointerDown = (e) => {
+      if (quickPopupRef.current && !quickPopupRef.current.contains(e.target)) {
+        setQuickCreate(null);
+      }
+    };
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') {
+        setQuickCreate(null);
+        textareaRef?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [quickCreate, textareaRef]);
+
+  const handleQuickCreateSubmit = (e) => {
+    e?.preventDefault();
+    if (!quickCreate) return;
+
+    const addr = quickAddr.trim().toUpperCase();
+    if (!/^[0-9A-F]{1,5}$/.test(addr)) {
+      setQuickError(t('input.quickCreateAddrInvalid'));
+      quickAddrRef.current?.focus();
+      return;
+    }
+
+    const group = quickGroup.trim();
+    onCreateGadget?.({
+      name: quickCreate.name,
+      addr: addr.padStart(5, '0'),
+      desc: quickDesc,
+      tags: [],
+      ...(group ? { group } : {}),
+    });
+    setQuickCreate(null);
+    textareaRef?.focus();
+  };
 
   const findByte = useCallback(
     (start, end) => {
@@ -101,10 +165,55 @@ export default function InputPanel({
     [findByte, onSelectionInputChange]
   );
 
+  // 仅在手动按下分号封闭一个尚不存在的 Gadget 时弹出快捷创建浮窗
+  const checkQuickCreate = useCallback(
+    (textarea) => {
+      const cursorPos = textarea.selectionStart;
+      if (cursorPos !== textarea.selectionEnd) return;
+
+      const beforeCursor = textarea.value.substring(0, cursorPos);
+      const linePrefix = beforeCursor.slice(
+        beforeCursor.lastIndexOf('\n') + 1
+      );
+      if (linePrefix.includes('//')) return;
+
+      const match = beforeCursor.match(/#(-?[^;\s]+);$/);
+      if (!match) return;
+
+      const name = match[1].replace(/^-/, '');
+      if (!name || gadgets.some((g) => g.name === name)) return;
+
+      hideGadgetTooltip();
+      setShowAutocomplete(false);
+      const { top, left } = getCursorPosition(textarea, cursorPos);
+      const rect = textarea.getBoundingClientRect();
+      setQuickCreate({
+        name,
+        anchor: { top: rect.top + top, left: rect.left + left },
+      });
+      setQuickAddr('');
+      setQuickDesc('');
+      setQuickGroup('');
+      setQuickError('');
+    },
+    [gadgets, hideGadgetTooltip, setShowAutocomplete]
+  );
+
   // 处理键盘事件，确保方向键移动也能触发高亮
   const handleKeyUp = useCallback(
     (e) => {
       onClearSelection();
+
+      if (
+        e.key === ';' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        !e.nativeEvent?.isComposing
+      ) {
+        checkQuickCreate(e.target);
+      }
 
       // 只处理方向键、Home、End等导航键
       const navKeys = [
@@ -124,7 +233,7 @@ export default function InputPanel({
         setCursorPosition({ start: pos, end: pos });
       }
     },
-    [findByte, onSelectionInputChange, onClearSelection]
+    [findByte, onSelectionInputChange, onClearSelection, checkQuickCreate]
   );
 
   const handleScroll = useCallback(
@@ -419,6 +528,35 @@ export default function InputPanel({
           <GadgetTooltip gadget={gadgetTooltip.gadget} anchorRect={gadgetTooltip.anchorRect} />,
           document.body
         )}
+
+      {quickCreate &&
+        createPortal(
+          <QuickCreatePopup
+            popupRef={quickPopupRef}
+            addrInputRef={quickAddrRef}
+            name={quickCreate.name}
+            anchor={quickCreate.anchor}
+            addr={quickAddr}
+            desc={quickDesc}
+            group={quickGroup}
+            groups={existingGroups}
+            error={quickError}
+            onAddrChange={(value) => {
+              if (/^[0-9A-Fa-f]{0,5}$/.test(value)) {
+                setQuickAddr(value.toUpperCase());
+                setQuickError('');
+              }
+            }}
+            onDescChange={setQuickDesc}
+            onGroupChange={setQuickGroup}
+            onSubmit={handleQuickCreateSubmit}
+            onCancel={() => {
+              setQuickCreate(null);
+              textareaRef?.focus();
+            }}
+          />,
+          document.body
+        )}
     </div>
   );
 }
@@ -593,6 +731,114 @@ function GadgetTooltip({ gadget, anchorRect }) {
         </div>
       )}
       {gadget.desc && <div className={style.tooltipDesc}>{gadget.desc}</div>}
+    </div>
+  );
+}
+
+function QuickCreatePopup({
+  popupRef,
+  addrInputRef,
+  name,
+  anchor,
+  addr,
+  desc,
+  group,
+  groups,
+  error,
+  onAddrChange,
+  onDescChange,
+  onGroupChange,
+  onSubmit,
+  onCancel,
+}) {
+  const t = useTranslation();
+  const [position, setPosition] = useState(null);
+
+  useLayoutEffect(() => {
+    const el = popupRef.current;
+    if (!el) return;
+
+    const { width, height } = el.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.max(
+      margin,
+      Math.min(anchor.left, window.innerWidth - width - margin)
+    );
+    let top = anchor.top + 18;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, anchor.top - height - 8);
+    }
+    setPosition({ top, left });
+  }, [anchor, popupRef]);
+
+  return (
+    <div
+      ref={popupRef}
+      className={style.quickCreatePopup}
+      style={
+        position
+          ? { top: position.top, left: position.left }
+          : { top: 0, left: 0, opacity: 0, pointerEvents: 'none' }
+      }
+    >
+      <div className={style.quickCreateHeader}>
+        <span className={style.quickCreateTitle}>
+          {t('input.quickCreateTitle')}
+        </span>
+        <span className={style.quickCreateName}>#{name}</span>
+      </div>
+      <form onSubmit={onSubmit}>
+        <label className={style.quickCreateField}>
+          <span>{t('gadget.address')}</span>
+          <input
+            ref={addrInputRef}
+            type="text"
+            value={addr}
+            onChange={(e) => onAddrChange(e.target.value)}
+            placeholder={t('gadget.addressPlaceholder')}
+            className={`${style.quickCreateInput} ${
+              error ? style.quickCreateInputError : ''
+            }`}
+            autoComplete="off"
+            spellCheck="false"
+          />
+        </label>
+        {error && <div className={style.quickCreateError}>{error}</div>}
+        <label className={style.quickCreateField}>
+          <span>{t('gadget.colGroup')}</span>
+          <input
+            type="text"
+            list="quick-create-group-options"
+            value={group}
+            onChange={(e) => onGroupChange(e.target.value)}
+            placeholder={t('gadget.groupPlaceholder')}
+            className={style.quickCreateInput}
+          />
+          <datalist id="quick-create-group-options">
+            {groups.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </label>
+        <label className={style.quickCreateField}>
+          <span>{t('gadget.desc')}</span>
+          <textarea
+            value={desc}
+            onChange={(e) => onDescChange(e.target.value)}
+            placeholder={t('gadget.descPlaceholder')}
+            className={style.quickCreateTextarea}
+            rows="2"
+          />
+        </label>
+        <div className={style.quickCreateActions}>
+          <button type="button" onClick={onCancel} className={style.quickCreateCancel}>
+            {t('input.quickCreateCancel')}
+          </button>
+          <button type="submit" className={style.quickCreateSubmit}>
+            {t('input.quickCreateCreate')}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

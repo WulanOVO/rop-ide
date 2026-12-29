@@ -357,6 +357,13 @@ export default function App() {
     setIsDirty(true);
   }, []);
 
+  const handleCreateGadget = useCallback((gadget) => {
+    setGadgets((prev) =>
+      prev.some((g) => g.name === gadget.name) ? prev : [...prev, gadget]
+    );
+    setIsDirty(true);
+  }, []);
+
   const handleLoadMarketFile = useCallback(
     (fileData, name) => {
       if (isDirty && !confirm(t('msg.confirmDiscard'))) {
@@ -721,6 +728,7 @@ export default function App() {
                 setShowAutocomplete={setShowAutocomplete}
                 gadgets={gadgets}
                 onCheckGadget={handleCheckGadget}
+                onCreateGadget={handleCreateGadget}
                 parsedInput={parsedInput}
               />
             </div>

@@ -261,6 +261,93 @@
   }
 }
 
+.quickCreatePopup {
+  position: fixed;
+  z-index: v.$z-index-modal + 20;
+  width: min(300px, calc(100vw - 16px));
+  padding: 12px;
+  border: 1px solid v.$border-color;
+  border-radius: v.$border-radius;
+  background-color: v.$gray-100;
+  box-shadow: v.$box-shadow-lg;
+  font-size: v.$font-size-sm;
+
+  .quickCreateHeader {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .quickCreateTitle {
+    color: v.$gray-800;
+    font-weight: bold;
+  }
+
+  .quickCreateName {
+    color: #1864ab;
+    font-family: v.$font-family-monospace;
+    font-weight: bold;
+    word-break: break-all;
+  }
+
+  form {
+    @include m.flex-column;
+    gap: 8px;
+  }
+
+  .quickCreateField {
+    @include m.flex-column;
+    gap: 4px;
+    color: v.$gray-700;
+    font-size: v.$font-size-xs;
+
+    input,
+    textarea {
+      @include m.input-base;
+      background-color: v.$white;
+    }
+
+    textarea {
+      line-height: 1.5;
+      resize: vertical;
+    }
+  }
+
+  .quickCreateInputError {
+    border-color: v.$danger;
+
+    &:focus {
+      border-color: v.$danger;
+      box-shadow: 0 0 0 2px rgba(v.$danger, 0.2);
+    }
+  }
+
+  .quickCreateError {
+    color: v.$danger;
+    font-size: v.$font-size-xs;
+    line-height: 1.3;
+  }
+
+  .quickCreateActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .quickCreateCancel {
+    @include m.button-cancel;
+    padding: 5px 10px;
+  }
+
+  .quickCreateSubmit {
+    @include m.button-variant(v.$primary);
+    padding: 5px 10px;
+  }
+}
+
 @media (max-width: 900px) {
   .inputPanel {
     width: 100%;

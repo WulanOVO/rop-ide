@@ -10,7 +10,7 @@ export default {
   'app.footer.vscodePlugin': 'VSCode plugin:',
   'app.footer.findProject': 'Looking for xe1010ce20\'s project?',
   'app.footer.friendLink': 'Friend Link',
-  'app.version': 'v2.5.1',
+  'app.version': 'v2.6.0',
 
   // Toolbar
   'toolbar.new': 'New',
@@ -75,6 +75,10 @@ export default {
 
   // InputPanel
   'input.placeholder': 'Enter ROP code...',
+  'input.quickCreateTitle': 'Quick Create Gadget',
+  'input.quickCreateAddrInvalid': 'Enter a 1–5 digit hex address',
+  'input.quickCreateCancel': 'Cancel',
+  'input.quickCreateCreate': 'Create',
 
   // HexPanel
   'hex.copy': 'Copy',
